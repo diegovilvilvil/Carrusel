@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carrusel TikTok Live</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: transparent;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    #slideshow {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .slide {
+      position: absolute;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      opacity: 0;
+      transition: opacity 0.6s ease-in-out;
+      border-radius: 12px;
+    }
+
+    .slide.active {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="slideshow"></div>
+
+  <script>
+    // URL conectada directamente a tu Google Sheet "Carrusel Tiktok" (Hoja 1)
+    const GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1jkGP4q9L5YFSY485PmKyWNH8jzXkUgDFi9X0G7Ryey0/gviz/tq?tqx=out:csv&sheet=Hoja%201";
+
+    const INTERVALO_SLIDE_MS = 4000;      // Cambia de imagen cada 4 segundos
+    const INTERVALO_RECARGA_MS = 60000;   // Revisa si agregaste o quitaste fotos cada 60 segundos
+
+    let images = [];
+    let currentIndex = 0;
+    let slideTimer = null;
+
+    // Convierte enlaces compartidos de Google Drive en enlaces directos de imagen
+    function formatearUrlImagen(url) {
+      const cleanUrl = url.trim().replace(/^"|"$/g, '');
+      const driveMatch = cleanUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || cleanUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (driveMatch && driveMatch[1]) {
+        return `https://lh3.googleusercontent.com/d/${driveMatch[1]}`;
+      }
+      return cleanUrl;
+    }
+
+    // Separa correctamente las celdas de cada fila CSV
+    function parsearFilaCSV(fila) {
+      const resultado = [];
+      let actual = '';
+      let dentroDeComillas = false;
+
+      for (let i = 0; i < fila.length; i++) {
+        const char = fila[i];
+        if (char === '"') {
+          dentroDeComillas = !dentroDeComillas;
+        } else if (char === ',' && !dentroDeComillas) {
+          resultado.push(actual.trim());
+          actual = '';
+        } else {
+          actual += char;
+        }
+      }
+      resultado.push(actual.trim());
+      return resultado;
+    }
+
+    async function cargarFotosDesdeSheet() {
+      try {
+        const response = await fetch(`${GOOGLE_SHEET_CSV_URL}&t=${Date.now()}`);
+        const csvText = await response.text();
+
+        const filas = csvText
+          .split(/\r?\n/)
+          .filter(f => f.trim() !== '')
+          .map(parsearFilaCSV);
+
+        // Busca automáticamente en qué fila y columna está el encabezado "Imagen"
+        let filaEncabezado = -1;
+        let colImagen = -1;
+
+        for (let r = 0; r < filas.length; r++) {
+          const idx = filas[r].findIndex(celda => celda.toLowerCase() === 'imagen');
+          if (idx !== -1) {
+            filaEncabezado = r;
+            colImagen = idx;
+            break;
+          }
+        }
+
+        if (filaEncabezado === -1 || colImagen === -1) return;
+
+        // Extrae solo los enlaces debajo de "Imagen" e ignora "Descripcion"
+        const nuevasImagenes = filas
+          .slice(filaEncabezado + 1)
+          .map(fila => fila[colImagen])
+          .filter(celda => celda && celda.startsWith('http'))
+          .map(formatearUrlImagen);
+
+        if (JSON.stringify(nuevasImagenes) !== JSON.stringify(images) && nuevasImagenes.length > 0) {
+          images = nuevasImagenes;
+          renderSlideshow();
+        }
+      } catch (error) {
+        console.error("Error leyendo Google Sheets:", error);
+      }
+    }
+
+    function renderSlideshow() {
+      const container = document.getElementById('slideshow');
+      container.innerHTML = '';
+
+      images.forEach((src, index) => {
+        const img = document.createElement('img');
+        img.src = src;
+        img.className = 'slide' + (index === 0 ? ' active' : '');
+        container.appendChild(img);
+      });
+
+      currentIndex = 0;
+      iniciarCarrusel();
+    }
+
+    function iniciarCarrusel() {
+      if (slideTimer) clearInterval(slideTimer);
+      if (images.length <= 1) return;
+
+      slideTimer = setInterval(() => {
+        const slides = document.querySelectorAll('.slide');
+        if (slides.length === 0) return;
+        slides[currentIndex].classList.remove('active');
+        currentIndex = (currentIndex + 1) % slides.length;
+        slides[currentIndex].classList.add('active');
+      }, INTERVALO_SLIDE_MS);
+    }
+
+    // Carga inicial y actualización automática cada minuto
+    cargarFotosDesdeSheet();
+    setInterval(cargarFotosDesdeSheet, INTERVALO_RECARGA_MS);
+  </script>
+</body>
+</html>
